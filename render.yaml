@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: veridyn-backend
+    env: docker
+    dockerfilePath: backend/Dockerfile
+    dockerContext: backend
+    plan: free
+    region: singapore
+    envVars:
+      - key: SCREENING_CORS_ORIGINS
+        value: https://veridyn.vercel.app,http://localhost:3000
+      - key: SCREENING_JWT_SECRET_KEY
+        generateValue: true
+      - key: SCREENING_DATABASE_URL
+        fromDatabase:
+          name: veridyn-db
+          property: connectionString
+
+databases:
+  - name: veridyn-db
+    plan: free
+    databaseName: screening
+    user: screening
