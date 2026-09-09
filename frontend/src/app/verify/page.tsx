@@ -119,32 +119,7 @@ export default function VerificationEnginePage() {
       if (res.status === 401) {
         sessionStorage.removeItem("screening_access_token");
         sessionStorage.removeItem("screening_user");
-        const loginRes = await fetch(`${apiBase}/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: "alokhibare99@gmail.com", password: "alok@2007" })
-        });
-        if (loginRes.ok) {
-          const payload = await loginRes.json();
-          sessionStorage.setItem("screening_access_token", payload.access_token);
-          sessionStorage.setItem("screening_user", JSON.stringify(payload.user));
-          res = await fetch(`${apiBase}/identities/verify`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${payload.access_token}`,
-            },
-            body: JSON.stringify({
-              full_name: fullName,
-              dob,
-              id_type: idType,
-              id_number: idNumber,
-              phone,
-              email,
-              address,
-            }),
-          });
-        }
+        throw new Error("Authentication required. Please authorize operator access on the main page.");
       }
 
       if (!res.ok) {

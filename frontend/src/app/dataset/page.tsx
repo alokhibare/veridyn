@@ -295,27 +295,6 @@ export default function DatasetPage() {
       sessionStorage.removeItem("screening_user");
       setToken(null);
       setAuthUser(null);
-
-      try {
-        const loginRes = await fetch(`${apiBase}/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: "alokhibare99@gmail.com", password: "alok@2007" })
-        });
-        if (loginRes.ok) {
-          const payload = await loginRes.json();
-          sessionStorage.setItem("screening_access_token", payload.access_token);
-          sessionStorage.setItem("screening_user", JSON.stringify(payload.user));
-          setToken(payload.access_token);
-          setAuthUser(payload.user);
-
-          const retryHeaders = new Headers(init.headers);
-          retryHeaders.set("Authorization", `Bearer ${payload.access_token}`);
-          response = await fetch(url, { ...init, headers: retryHeaders });
-        }
-      } catch (e) {
-        console.error("Dataset auto-auth recovery failed", e);
-      }
     }
 
     return response;

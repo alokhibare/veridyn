@@ -34,8 +34,8 @@ export default function Home() {
   const [token, setToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [loginName, setLoginName] = useState("alokhibare99@gmail.com");
-  const [loginPassword, setLoginPassword] = useState("alok@2007");
+  const [loginName, setLoginName] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
@@ -114,25 +114,27 @@ export default function Home() {
       setToken(null);
       setAuthUser(null);
 
-      try {
-        const loginRes = await fetch(`${apiBase}/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: loginName || "alokhibare99@gmail.com", password: loginPassword || "alok@2007" })
-        });
-        if (loginRes.ok) {
-          const payload = await loginRes.json();
-          sessionStorage.setItem("screening_access_token", payload.access_token);
-          sessionStorage.setItem("screening_user", JSON.stringify(payload.user));
-          setToken(payload.access_token);
-          setAuthUser(payload.user);
+      if (loginName && loginPassword) {
+        try {
+          const loginRes = await fetch(`${apiBase}/auth/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: loginName, password: loginPassword })
+          });
+          if (loginRes.ok) {
+            const payload = await loginRes.json();
+            sessionStorage.setItem("screening_access_token", payload.access_token);
+            sessionStorage.setItem("screening_user", JSON.stringify(payload.user));
+            setToken(payload.access_token);
+            setAuthUser(payload.user);
 
-          const retryHeaders = new Headers(init.headers);
-          retryHeaders.set("Authorization", `Bearer ${payload.access_token}`);
-          response = await fetch(input, { ...init, headers: retryHeaders });
+            const retryHeaders = new Headers(init.headers);
+            retryHeaders.set("Authorization", `Bearer ${payload.access_token}`);
+            response = await fetch(input, { ...init, headers: retryHeaders });
+          }
+        } catch (e) {
+          console.error("Auto-authentication recovery failed", e);
         }
-      } catch (e) {
-        console.error("Auto-authentication recovery failed", e);
       }
     }
 
@@ -245,7 +247,7 @@ export default function Home() {
                 onChange={(e) => setLoginName(e.target.value)}
                 required
                 className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-600 transition-all font-medium"
-                placeholder="alokhibare99@gmail.com"
+                placeholder="operator@domain.com"
               />
             </div>
             <div>
