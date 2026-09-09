@@ -90,7 +90,12 @@ export default function Home() {
       setAuthUser(payload.user);
       setLoginPassword("");
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : "Authentication failed.");
+      const msg = err instanceof Error ? err.message : "Authentication failed.";
+      if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
+        setLoginError("Unable to connect to backend API server. Please check if the backend server is running.");
+      } else {
+        setLoginError(msg);
+      }
     } finally {
       setLoginLoading(false);
     }
@@ -284,10 +289,6 @@ export default function Home() {
             >
               {loginLoading ? "Authenticating Session..." : "Authorize Operator Access →"}
             </button>
-
-            <div className="pt-2 text-center text-xs text-slate-400 dark:text-slate-500 font-mono">
-              System Preset: <code className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded font-mono">alokhibare99@gmail.com / alok@2007</code>
-            </div>
           </form>
         </div>
       </main>
