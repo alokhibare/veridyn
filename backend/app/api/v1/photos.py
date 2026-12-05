@@ -9,6 +9,8 @@ from app.core.config import get_settings
 from app.db.models import PhotoDatabaseRecord
 from app.db.session import get_db
 from app.schemas.photos import (
+    HumanReviewRequest,
+    HumanReviewResponse,
     PhotoCheckResponse,
     PhotoListResponse,
     PhotoRecordResponse,
@@ -17,10 +19,12 @@ from app.schemas.photos import (
 from app.services.auth import UserRecord, require_admin
 from app.services.photo_db import (
     add_photo_bytes_to_db,
-    check_photo_in_database,
+    build_forensic_case_pdf,
     delete_photo_record,
     list_photo_records,
     read_and_validate_photo_upload,
+    record_human_review,
+    run_forensic_document_check,
 )
 
 router = APIRouter(prefix="/photos", tags=["photos"])
@@ -154,26 +158,43 @@ async def remove_photo(
 @router.post("/check", response_model=PhotoCheckResponse)
 async def check_single_photo(
     file: Annotated[UploadFile, File(...)],
+    document_type: Annotated[str, Form()] = "national_id",
     db: Session = Depends(get_db),
 ) -> PhotoCheckResponse:
-    safe_name, _, size_bytes, _, content_hash, query_bgr, width, height = await read_and_validate_photo_upload(file)
-    result = check_photo_in_database(
+    safe_name, mime_type, size_bytes, content, content_hash, query_bgr, width, height = await read_and_validate_photo_upload(file)
+    result = run_forensic_document_check(
         db,
         file_name=safe_name,
+        mime_type=mime_type,
         size_bytes=size_bytes,
+        content=content,
         content_hash=content_hash,
         query_bgr=query_bgr,
         width=width,
         height=height,
+        document_type=document_type,
     )
-    return PhotoCheckResponse(
-        check_id=result["check_id"],
-        verified=result["present_in_database"],
-        verdict="VERIFIED" if result["present_in_database"] else "NOT_VERIFIED",
-        match_type=result["match_type"],
-        confidence_score=result["confidence_score"],
-        message=result["message"],
-        uploaded_file=result["uploaded_file"],
-        signals=result["signals"],
-        checked_at=result["checked_at"],
+    return PhotoCheckResponse(**result)
+
+
+@router.post("/cases/{case_id}/review", response_model=HumanReviewResponse)
+async def submit_case_human_review(
+    case_id: str,
+    payload: HumanReviewRequest,
+    db: Session = Depends(get_db),
+) -> HumanReviewResponse:
+    res = record_human_review(db, case_id=case_id, decision=payload.decision, notes=payload.notes)
+    return HumanReviewResponse(**res)
+
+
+@router.get("/cases/{case_id}/report")
+async def download_forensic_pdf_report(
+    case_id: str,
+    db: Session = Depends(get_db),
+) -> Response:
+    pdf_bytes = build_forensic_case_pdf(db, case_id)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{case_id}-forensic-audit.pdf"'},
     )

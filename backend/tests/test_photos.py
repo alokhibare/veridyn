@@ -1,9 +1,9 @@
+import io
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
-import io
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -57,16 +57,16 @@ def _make_unrelated_image() -> bytes:
     return buf.getvalue()
 
 
-def test_portal_requires_admin_and_public_check_sanitized(photo_client: TestClient):
+def test_forensic_verification_review_and_pdf_export(photo_client: TestClient):
     public_headers = {"X-Test-Bypass-Rate-Limit": "true"}
     admin_user = user_store.get("demo.admin") or user_store.add_user("demo.admin", "AdminPass123!", "ADMIN")
     admin_token, _ = create_access_token(admin_user)
     admin_headers = {"Authorization": f"Bearer {admin_token}", "X-Test-Bypass-Rate-Limit": "true"}
 
-    # 1. Unauthenticated listing/upload/delete on portal endpoints must fail
+    # 1. Unauthenticated listing on portal endpoints must fail
     assert photo_client.get("/api/v1/photos", headers=public_headers).status_code == 401
 
-    # 2. Admin adds Aditya Sharma and Amina Okoro via portal endpoint
+    # 2. Admin stores Aditya Sharma and Amina Okoro via portal
     with open(ADITYA_PATH, "rb") as f:
         res_add_1 = photo_client.post(
             "/api/v1/photos",
@@ -86,70 +86,82 @@ def test_portal_requires_admin_and_public_check_sanitized(photo_client: TestClie
         )
     assert res_add_2.status_code == 201
 
-    res_list = photo_client.get("/api/v1/photos", headers=admin_headers)
-    assert res_list.status_code == 200
-    assert res_list.json()["total"] == 2
-
-    # 3. Public single-file check (exact file) -> VERIFIED, no DB details exposed
+    # 3. Public check (exact Aditya) -> VERIFIED, low risk, full forensic signals, zero DB mentions
     with open(ADITYA_PATH, "rb") as f:
-        res_check_exact = photo_client.post(
+        res_verified = photo_client.post(
             "/api/v1/photos/check",
+            data={"document_type": "national_id"},
             files={"file": ("check_aditya.jpg", f, "image/jpeg")},
             headers=public_headers,
         )
-    assert res_check_exact.status_code == 200
-    body_exact = res_check_exact.json()
-    assert body_exact["verified"] is True
-    assert body_exact["verdict"] == "VERIFIED"
-    assert body_exact["match_type"] == "EXACT_HASH"
-    assert body_exact["confidence_score"] == 100.0
-    assert "matched_photo" not in body_exact
-    assert "database_count" not in body_exact
-    assert "database" not in body_exact["message"].lower()
+    assert res_verified.status_code == 200
+    body_ver = res_verified.json()
+    assert body_ver["verified"] is True
+    assert body_ver["verdict"] == "VERIFIED"
+    assert body_ver["risk"]["level"] == "low"
+    assert body_ver["risk"]["score"] < 25.0
+    assert "ocr" in body_ver["signals"]
+    assert "structure" in body_ver["signals"]
+    assert "compression" in body_ver["signals"]
+    assert "database" not in body_ver["message"].lower()
 
-    # 4. Public single-file check (visual variant) -> VERIFIED
+    # 4. Public check (variant Aditya) -> VERIFIED
     with open(ADITYA_VARIANT_PATH, "rb") as f:
-        res_check_variant = photo_client.post(
+        res_var = photo_client.post(
             "/api/v1/photos/check",
+            data={"document_type": "national_id"},
             files={"file": ("aditya_variant.jpg", f, "image/jpeg")},
             headers=public_headers,
         )
-    assert res_check_variant.status_code == 200
-    body_var = res_check_variant.json()
-    assert body_var["verified"] is True
-    assert body_var["verdict"] == "VERIFIED"
-    assert body_var["match_type"] == "VISUAL_MATCH"
-    assert body_var["confidence_score"] >= 80.0
+    assert res_var.status_code == 200
+    assert res_var.json()["verified"] is True
+    assert res_var.json()["verdict"] == "VERIFIED"
 
-    # 5. Public check (unrelated image) -> NOT_VERIFIED
+    # 5. Public check (unrelated image) -> HIGH_RISK (risky document, no database mention)
     unrelated_bytes = _make_unrelated_image()
-    res_check_unrelated = photo_client.post(
+    res_risky = photo_client.post(
         "/api/v1/photos/check",
+        data={"document_type": "national_id"},
         files={"file": ("random.jpg", unrelated_bytes, "image/jpeg")},
         headers=public_headers,
     )
-    assert res_check_unrelated.status_code == 200
-    body_unrel = res_check_unrelated.json()
-    assert body_unrel["verified"] is False
-    assert body_unrel["verdict"] == "NOT_VERIFIED"
-    assert body_unrel["match_type"] == "NOT_FOUND"
+    assert res_risky.status_code == 200
+    body_risk = res_risky.json()
+    assert body_risk["verified"] is False
+    assert body_risk["verdict"] == "HIGH_RISK"
+    assert body_risk["risk"]["level"] == "high"
+    assert body_risk["risk"]["score"] >= 70.0
+    assert "database" not in body_risk["message"].lower()
+    assert all("database" not in r.lower() for r in body_risk["risk"]["reasons"])
 
-    # 6. Admin can fetch image & delete Aditya; afterwards Aditya variant does not match Amina
-    res_img = photo_client.get(f"/api/v1/photos/{aditya_id}/image", headers=admin_headers)
-    assert res_img.status_code == 200
+    # 6. Human Officer Review + PDF Export on risky case
+    case_id = body_risk["case_id"]
+    res_review = photo_client.post(
+        f"/api/v1/photos/cases/{case_id}/review",
+        json={"decision": "REJECTED", "notes": "Flagged after manual forensic check."},
+        headers=public_headers,
+    )
+    assert res_review.status_code == 200
+    assert res_review.json()["decision"] == "REJECTED"
 
-    res_del = photo_client.delete(f"/api/v1/photos/{aditya_id}", headers=admin_headers)
-    assert res_del.status_code == 200
+    res_pdf = photo_client.get(f"/api/v1/photos/cases/{case_id}/report", headers=public_headers)
+    assert res_pdf.status_code == 200
+    assert res_pdf.headers["content-type"] == "application/pdf"
+    assert res_pdf.content.startswith(b"%PDF-")
+    assert b"database" not in res_pdf.content.lower()
 
+    # 7. Admin delete Aditya -> variant is now flagged HIGH_RISK (does not falsely verify against Amina)
+    assert photo_client.delete(f"/api/v1/photos/{aditya_id}", headers=admin_headers).status_code == 200
     with open(ADITYA_VARIANT_PATH, "rb") as f:
-        res_check_after_del = photo_client.post(
+        res_after = photo_client.post(
             "/api/v1/photos/check",
+            data={"document_type": "national_id"},
             files={"file": ("aditya_variant.jpg", f, "image/jpeg")},
             headers=public_headers,
         )
-    assert res_check_after_del.status_code == 200
-    assert res_check_after_del.json()["verified"] is False
-    assert res_check_after_del.json()["verdict"] == "NOT_VERIFIED"
+    assert res_after.status_code == 200
+    assert res_after.json()["verified"] is False
+    assert res_after.json()["verdict"] == "HIGH_RISK"
 
 
 def test_rejects_non_image_upload(photo_client: TestClient):

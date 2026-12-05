@@ -112,7 +112,19 @@ const DEFAULT_SIGNALS: SignalCardData[] = [
   },
 ];
 
-export function AnalysisResultsView({ result, onReset, data, onExportReport }: { result?: any; onReset?: () => void; data?: AnalysisResultProps; onExportReport?: () => void }) {
+export function AnalysisResultsView({
+  result,
+  onReset,
+  data,
+  onExportReport,
+  onSubmitReview,
+}: {
+  result?: any;
+  onReset?: () => void;
+  data?: AnalysisResultProps;
+  onExportReport?: () => void;
+  onSubmitReview?: (decision: "APPROVED" | "REJECTED" | "NEEDS_FURTHER_REVIEW", notes: string) => Promise<void> | void;
+}) {
   const activeData = result || data;
   const [selectedRegionIndex, setSelectedRegionIndex] = useState<number | null>(null);
   const [selectedSignalKey, setSelectedSignalKey] = useState<string | null>(null);
@@ -178,7 +190,10 @@ export function AnalysisResultsView({ result, onReset, data, onExportReport }: {
     }
   }
 
-  function submitReview(decision: "APPROVED" | "REJECTED" | "NEEDS_FURTHER_REVIEW") {
+  async function submitReview(decision: "APPROVED" | "REJECTED" | "NEEDS_FURTHER_REVIEW") {
+    if (onSubmitReview) {
+      await onSubmitReview(decision, reviewerNotes);
+    }
     setReviewDecision(decision);
     setReviewSubmitted(true);
   }
@@ -186,34 +201,53 @@ export function AnalysisResultsView({ result, onReset, data, onExportReport }: {
   return (
     <div className="space-y-6 animate-slide-up">
       {/* 1. Header & Risk Banner */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <div className="flex items-center space-x-2 mb-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 rounded-md border border-purple-200 dark:border-purple-800 animate-pulse-glow">
-              VERIDYN FORENSIC EXAMINATION
-            </span>
-            {onReset && (
-              <button onClick={onReset} className="text-xs text-purple-600 dark:text-purple-400 font-bold hover:underline">
-                ← Start New Screening
-              </button>
-            )}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div>
+            <div className="flex items-center space-x-2 mb-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 rounded-md border border-purple-200 dark:border-purple-800 animate-pulse-glow">
+                VERIDYN FORENSIC EXAMINATION
+              </span>
+              {onReset && (
+                <button onClick={onReset} className="text-xs text-purple-600 dark:text-purple-400 font-bold hover:underline">
+                  ← Start New Screening
+                </button>
+              )}
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">Forensic Analysis Report</h1>
+            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <span>Doc Type: <strong className="text-purple-600 dark:text-purple-400">{docType}</strong></span>
+              <span>Case ID: <strong className="font-mono text-slate-800 dark:text-slate-200">{caseId}</strong></span>
+              <span>Audit Time: {new Date(timestamp).toLocaleString()}</span>
+            </div>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">Forensic Analysis Report</h1>
-          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400 mt-1">
-            <span>Doc Type: <strong className="text-purple-600 dark:text-purple-400">{docType}</strong></span>
-            <span>Case ID: <strong className="font-mono text-slate-800 dark:text-slate-200">{caseId}</strong></span>
-            <span>Audit Time: {new Date(timestamp).toLocaleString()}</span>
+
+          <div className="flex flex-col items-end gap-2">
+            <div className={`px-4 py-2 rounded-2xl text-xs font-black tracking-wider uppercase border shadow-xs animate-scale-in ${badgeStyle}`}>
+              STATUS: {assessmentBadge}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              Aggregated Risk Score: <strong className="text-slate-900 dark:text-white font-bold">{riskScore} / 100</strong> ({riskLevel} RISK)
+              {activeData?.confidence_score !== undefined && (
+                <> · Match Confidence: <strong className="text-slate-900 dark:text-white font-bold">{Number(activeData.confidence_score).toFixed(1)}%</strong></>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-col items-end gap-2">
-          <div className={`px-4 py-2 rounded-2xl text-xs font-black tracking-wider uppercase border shadow-xs animate-scale-in ${badgeStyle}`}>
-            STATUS: {assessmentBadge}
+        {activeData?.risk?.reasons && activeData.risk.reasons.length > 0 && (
+          <div className={`p-3.5 rounded-2xl border text-xs space-y-1 ${
+            riskScore >= 60 || riskLevel === "HIGH" || riskLevel === "CRITICAL"
+              ? "bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200"
+              : riskScore >= 25 || riskLevel === "MEDIUM"
+              ? "bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200"
+              : "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200"
+          }`}>
+            {activeData.risk.reasons.map((r: string, i: number) => (
+              <div key={i} className="font-semibold">• {r}</div>
+            ))}
           </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-            Aggregated Risk Score: <strong className="text-slate-900 dark:text-white font-bold">{riskScore} / 100</strong> ({riskLevel} RISK)
-          </div>
-        </div>
+        )}
       </div>
 
       {/* 2. Pipeline Tracker */}
