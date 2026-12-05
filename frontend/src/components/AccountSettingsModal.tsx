@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { useTheme } from "@/components/ThemeProvider";
 import { useToast } from "@/components/Toast";
 
@@ -11,10 +12,11 @@ type AccountSettingsModalProps = {
 };
 
 export function AccountSettingsModal({ isOpen, onClose, onUsernameUpdated }: AccountSettingsModalProps) {
+  const router = useRouter();
   const { theme, toggleTheme } = useTheme();
   const { showToast } = useToast();
   
-  const [activeTab, setActiveTab] = useState<"profile" | "security" | "preferences">("profile");
+  const [activeTab, setActiveTab] = useState<"portal" | "preferences" | "profile" | "security">("portal");
 
   // Profile State
   const [username, setUsername] = useState("Alok Hibare");
@@ -103,30 +105,20 @@ export function AccountSettingsModal({ isOpen, onClose, onUsernameUpdated }: Acc
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-6 pt-2">
+        <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-6 pt-2 overflow-x-auto">
           <button
-            onClick={() => setActiveTab("profile")}
-            className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 ${
-              activeTab === "profile"
+            onClick={() => setActiveTab("portal")}
+            className={`pb-3 px-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap ${
+              activeTab === "portal"
                 ? "border-purple-600 text-purple-600 dark:text-purple-400"
                 : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
             }`}
           >
-            👤 Profile & Username
-          </button>
-          <button
-            onClick={() => setActiveTab("security")}
-            className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 ${
-              activeTab === "security"
-                ? "border-purple-600 text-purple-600 dark:text-purple-400"
-                : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-            }`}
-          >
-            🔒 Security & Passkey
+            🔐 Reference Portal
           </button>
           <button
             onClick={() => setActiveTab("preferences")}
-            className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 ${
+            className={`pb-3 px-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap ${
               activeTab === "preferences"
                 ? "border-purple-600 text-purple-600 dark:text-purple-400"
                 : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
@@ -134,10 +126,58 @@ export function AccountSettingsModal({ isOpen, onClose, onUsernameUpdated }: Acc
           >
             🎨 Appearance
           </button>
+          <button
+            onClick={() => setActiveTab("profile")}
+            className={`pb-3 px-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap ${
+              activeTab === "profile"
+                ? "border-purple-600 text-purple-600 dark:text-purple-400"
+                : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            👤 Profile
+          </button>
+          <button
+            onClick={() => setActiveTab("security")}
+            className={`pb-3 px-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap ${
+              activeTab === "security"
+                ? "border-purple-600 text-purple-600 dark:text-purple-400"
+                : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            🔒 Passkey
+          </button>
         </div>
 
         {/* Modal Body */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1">
+          {/* TAB: REFERENCE PORTAL */}
+          {activeTab === "portal" && (
+            <div className="space-y-4">
+              <div className="p-5 rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/70 space-y-3">
+                <div className="flex items-center space-x-2.5">
+                  <span className="text-xl">🗄️</span>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      Database Storage Portal
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      Protected administrative portal to upload, review, and manage stored reference photos.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    router.push("/portal");
+                  }}
+                  className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-md transition-all"
+                >
+                  Open Database Portal →
+                </button>
+              </div>
+            </div>
+          )}
           
           {/* TAB 1: PROFILE */}
           {activeTab === "profile" && (

@@ -8,8 +8,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
   const pathname = usePathname();
 
   const links = [
-    { href: "/", label: "Check Photo", icon: "🔍" },
-    { href: "/database", label: "Photo Database", icon: "🗃️" },
+    { href: "/", label: "Document Verification", icon: "🔍" },
   ];
 
   return (

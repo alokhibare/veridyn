@@ -407,7 +407,7 @@ def check_photo_in_database(
             "aligned_ncc": 100.0,
             "regional_consistency": 100.0,
             "dhash_similarity": 100.0,
-            "reason": "Exact byte-for-byte SHA-256 hash match with stored database photo.",
+            "reason": "Exact byte-for-byte SHA-256 cryptographic match.",
         }
         log = PhotoCheckLog(
             uploaded_filename=file_name,
@@ -429,7 +429,7 @@ def check_photo_in_database(
             "match_type": "EXACT_HASH",
             "confidence_score": 100.0,
             "database_count": total_db,
-            "message": f"Photo is PRESENT in database (Exact SHA-256 match with '{exact.label}').",
+            "message": "Document verified successfully (exact cryptographic match).",
             "uploaded_file": {
                 "file_name": file_name,
                 "file_size_bytes": size_bytes,
@@ -502,7 +502,7 @@ def check_photo_in_database(
             "match_type": "VISUAL_MATCH",
             "confidence_score": cmp_res["confidence_score"],
             "database_count": total_db,
-            "message": f"Photo is PRESENT in database (Visual match {cmp_res['confidence_score']}% with '{matched_rec.label}').",
+            "message": f"Document verified successfully (visual structural match: {cmp_res['confidence_score']}%).",
             "uploaded_file": {
                 "file_name": file_name,
                 "file_size_bytes": size_bytes,
@@ -545,7 +545,7 @@ def check_photo_in_database(
             "aligned_ncc": 0.0,
             "regional_consistency": 0.0,
             "dhash_similarity": 0.0,
-            "reason": "Database currently contains no photos to compare against." if total_db == 0 else "No visual match found.",
+            "reason": "No matching reference signature available." if total_db == 0 else "No visual match found.",
         }
         top_score = 0.0
 
@@ -570,11 +570,7 @@ def check_photo_in_database(
         "match_type": "NOT_FOUND",
         "confidence_score": top_score,
         "database_count": total_db,
-        "message": (
-            "Photo database is empty. Add photos to the database first."
-            if total_db == 0
-            else f"Photo is NOT PRESENT in database (checked against {total_db} stored photo{'s' if total_db != 1 else ''})."
-        ),
+        "message": "Document could not be verified.",
         "uploaded_file": {
             "file_name": file_name,
             "file_size_bytes": size_bytes,

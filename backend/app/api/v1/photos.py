@@ -6,16 +6,15 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.db.models import PhotoCheckLog, PhotoDatabaseRecord
+from app.db.models import PhotoDatabaseRecord
 from app.db.session import get_db
 from app.schemas.photos import (
-    PhotoCheckHistoryItem,
-    PhotoCheckHistoryResponse,
     PhotoCheckResponse,
     PhotoListResponse,
     PhotoRecordResponse,
     PhotoUploadBatchResponse,
 )
+from app.services.auth import UserRecord, require_admin
 from app.services.photo_db import (
     add_photo_bytes_to_db,
     check_photo_in_database,
@@ -50,6 +49,7 @@ def _serialize_photo(record: PhotoDatabaseRecord) -> PhotoRecordResponse:
 async def list_photos(
     search: Annotated[str | None, Query(max_length=128)] = None,
     db: Session = Depends(get_db),
+    _: UserRecord = Depends(require_admin),
 ) -> PhotoListResponse:
     records = list_photo_records(db, search=search)
     return PhotoListResponse(
@@ -66,6 +66,7 @@ async def add_photos_to_database(
     category: Annotated[str, Form()] = "Identity Card",
     notes: Annotated[str | None, Form()] = None,
     db: Session = Depends(get_db),
+    _: UserRecord = Depends(require_admin),
 ) -> PhotoUploadBatchResponse:
     if not files:
         raise HTTPException(status_code=400, detail="At least one photo file is required.")
@@ -81,7 +82,7 @@ async def add_photos_to_database(
             if not multiple:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"This exact photo is already in the database under '{existing.label}'.",
+                    detail=f"This exact photo is already stored under '{existing.label}'.",
                 )
             skipped.append({"file_name": safe_name, "reason": f"Duplicate of '{existing.label}'"})
             continue
@@ -110,7 +111,11 @@ async def add_photos_to_database(
 
 
 @router.get("/{photo_id}/image")
-async def get_photo_image(photo_id: str, db: Session = Depends(get_db)):
+async def get_photo_image(
+    photo_id: str,
+    db: Session = Depends(get_db),
+    _: UserRecord = Depends(require_admin),
+):
     from uuid import UUID
 
     try:
@@ -137,7 +142,11 @@ async def get_photo_image(photo_id: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/{photo_id}", status_code=200)
-async def remove_photo(photo_id: str, db: Session = Depends(get_db)) -> dict[str, str]:
+async def remove_photo(
+    photo_id: str,
+    db: Session = Depends(get_db),
+    _: UserRecord = Depends(require_admin),
+) -> dict[str, str]:
     delete_photo_record(db, photo_id)
     return {"status": "deleted", "photo_id": photo_id}
 
@@ -157,48 +166,14 @@ async def check_single_photo(
         width=width,
         height=height,
     )
-    matched = result["matched_photo"]
     return PhotoCheckResponse(
         check_id=result["check_id"],
-        present_in_database=result["present_in_database"],
-        verdict=result["verdict"],
+        verified=result["present_in_database"],
+        verdict="VERIFIED" if result["present_in_database"] else "NOT_VERIFIED",
         match_type=result["match_type"],
         confidence_score=result["confidence_score"],
-        database_count=result["database_count"],
         message=result["message"],
         uploaded_file=result["uploaded_file"],
-        matched_photo=_serialize_photo(matched) if matched else None,
-        closest_candidate=result["closest_candidate"],
         signals=result["signals"],
         checked_at=result["checked_at"],
-    )
-
-
-@router.get("/checks/history", response_model=PhotoCheckHistoryResponse)
-async def list_check_history(
-    limit: Annotated[int, Query(ge=1, le=50)] = 15,
-    db: Session = Depends(get_db),
-) -> PhotoCheckHistoryResponse:
-    items = (
-        db.query(PhotoCheckLog)
-        .order_by(PhotoCheckLog.created_at.desc())
-        .limit(limit)
-        .all()
-    )
-    return PhotoCheckHistoryResponse(
-        items=[
-            PhotoCheckHistoryItem(
-                id=item.id,
-                uploaded_filename=item.uploaded_filename,
-                uploaded_hash=item.uploaded_hash,
-                present_in_database=item.present_in_database,
-                match_type=item.match_type,
-                confidence_score=item.confidence_score,
-                matched_photo_id=item.matched_photo_id,
-                matched_label=item.matched_label,
-                created_at=item.created_at,
-            )
-            for item in items
-        ],
-        total=len(items),
     )
