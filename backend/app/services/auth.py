@@ -46,9 +46,9 @@ class UserStore:
             print("FAILED: No JWT Secret. Demo users WILL NOT be created.")
             return
             
-        if "alokhibare99@gmail.com" not in self._users:
-            self.add_user("alokhibare99@gmail.com", "alok@2007", "ADMIN", email="alokhibare99@gmail.com")
-            print("SUCCESS: alokhibare99@gmail.com created as ADMIN.")
+        if "veridyn@gmail.com" not in self._users:
+            self.add_user("veridyn@gmail.com", "veridyn@123", "ADMIN", email="veridyn@gmail.com")
+            print("SUCCESS: veridyn@gmail.com created as ADMIN.")
             
         if settings.demo_officer_password and "demo.officer" not in self._users:
             self.add_user("demo.officer", settings.demo_officer_password, "OFFICER")

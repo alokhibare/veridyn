@@ -64,7 +64,7 @@ The enterprise web dashboard will be accessible at: `http://localhost:3000`
 
 | Role | Username | Default Password | Access Scope |
 | :--- | :--- | :--- | :--- |
-| **ADMIN** | `alokhibare99@gmail.com` | `alok@2007` | Full access: Screening, Verification Engine, Identity Management, Dataset Lab & Benchmark Evaluation Lab |
+| **ADMIN** | `veridyn@gmail.com` | `veridyn@123` | Full access: Screening, Verification Engine, Identity Management, Dataset Lab & Benchmark Evaluation Lab |
 | **OFFICER** | `officer` | `officer123` | Operational access: Screening Desk & Identity Verification Engine |
 
 ---
