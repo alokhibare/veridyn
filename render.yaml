@@ -8,7 +8,7 @@ services:
     region: singapore
     envVars:
       - key: SCREENING_CORS_ORIGINS
-        value: https://veridyn.vercel.app,http://localhost:3000
+        value: https://veridyn-virid.vercel.app,https://veridyn.vercel.app,http://localhost:3000
       - key: SCREENING_JWT_SECRET_KEY
         generateValue: true
       - key: SCREENING_DATABASE_URL

@@ -345,6 +345,7 @@ def add_photo_bytes_to_db(
         dhash_hex=dhash_hex,
         width=width,
         height=height,
+        image_data=content,
     )
     db.add(record)
     db.commit()
@@ -447,11 +448,18 @@ def check_photo_in_database(
     best_candidate: tuple[PhotoDatabaseRecord, dict[str, Any]] | None = None
 
     for rec in records:
-        if not rec.storage_path or not os.path.exists(rec.storage_path):
+        ref_bytes: bytes | None = None
+        if rec.storage_path and os.path.exists(rec.storage_path):
+            try:
+                with open(rec.storage_path, "rb") as f:
+                    ref_bytes = f.read()
+            except Exception:
+                ref_bytes = None
+        if ref_bytes is None and rec.image_data:
+            ref_bytes = rec.image_data
+        if not ref_bytes:
             continue
         try:
-            with open(rec.storage_path, "rb") as f:
-                ref_bytes = f.read()
             ref_bgr, _, _ = decode_image_bytes(ref_bytes)
         except Exception:
             continue

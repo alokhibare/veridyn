@@ -30,6 +30,14 @@ async def lifespan(app: FastAPI):
     # Ensure database tables exist on startup
     try:
         Base.metadata.create_all(bind=engine)
+        from sqlalchemy import inspect, text
+        insp = inspect(engine)
+        if "photo_database_records" in insp.get_table_names():
+            cols = {c["name"] for c in insp.get_columns("photo_database_records")}
+            if "image_data" not in cols:
+                col_type = "BYTEA" if "postgres" in str(engine.url) else "BLOB"
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE photo_database_records ADD COLUMN image_data {col_type}"))
         with SessionLocal() as db:
             seed_default_photos(db)
     except Exception:
@@ -55,7 +63,7 @@ app.add_middleware(RateLimiterMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_origin_regex=r"https://frontend-.*\.vercel\.app",
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Requested-With", "X-Test-Bypass-Rate-Limit"],

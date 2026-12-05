@@ -2,7 +2,7 @@ import os
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -119,14 +119,21 @@ async def get_photo_image(photo_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Invalid photo ID.") from exc
 
     record = db.query(PhotoDatabaseRecord).filter(PhotoDatabaseRecord.id == uid).first()
-    if not record or not record.storage_path or not os.path.exists(record.storage_path):
+    if not record:
         raise HTTPException(status_code=404, detail="Stored photo file not found.")
 
-    return FileResponse(
-        path=record.storage_path,
-        media_type=record.mime_type or "image/jpeg",
-        filename=record.file_name,
-    )
+    if record.storage_path and os.path.exists(record.storage_path):
+        return FileResponse(
+            path=record.storage_path,
+            media_type=record.mime_type or "image/jpeg",
+            filename=record.file_name,
+        )
+    if record.image_data:
+        return Response(
+            content=record.image_data,
+            media_type=record.mime_type or "image/jpeg",
+        )
+    raise HTTPException(status_code=404, detail="Stored photo file not found.")
 
 
 @router.delete("/{photo_id}", status_code=200)
