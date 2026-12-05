@@ -25,6 +25,7 @@ ENV/
 # Uploads & Temp Data
 backend/app/uploads/*
 !backend/app/uploads/.gitkeep
+backend/storage/photo_db/
 
 # Environment Files & Secrets
 .env

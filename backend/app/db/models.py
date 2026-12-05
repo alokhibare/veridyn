@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
@@ -482,3 +482,56 @@ class VerificationCheckRecord(Base):
     details_json: Mapped[dict | None] = mapped_column(JSON)
 
     attempt: Mapped[VerificationAttempt] = relationship(back_populates="checks")
+
+
+# =====================================================================
+# REFERENCE PHOTO DATABASE & SINGLE-FILE PRESENCE VERIFICATION MODELS
+# =====================================================================
+
+class PhotoDatabaseRecord(Base):
+    __tablename__ = "photo_database_records"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    label: Mapped[str] = mapped_column(String(256), nullable=False)
+    reference_code: Mapped[str | None] = mapped_column(String(128))
+    category: Mapped[str] = mapped_column(String(64), nullable=False, default="Identity Card")
+    notes: Mapped[str | None] = mapped_column(Text)
+    file_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    dhash_hex: Mapped[str | None] = mapped_column(String(128))
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_photo_database_records_content_hash", "content_hash"),
+        Index("ix_photo_database_records_created_at", "created_at"),
+    )
+
+
+class PhotoCheckLog(Base):
+    __tablename__ = "photo_check_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    uploaded_filename: Mapped[str] = mapped_column(String(256), nullable=False)
+    uploaded_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    present_in_database: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    match_type: Mapped[str] = mapped_column(String(32), nullable=False, default="NOT_FOUND")
+    confidence_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    matched_photo_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("photo_database_records.id", ondelete="SET NULL")
+    )
+    matched_label: Mapped[str | None] = mapped_column(String(256))
+    details_json: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_photo_check_logs_created_at", "created_at"),
+    )

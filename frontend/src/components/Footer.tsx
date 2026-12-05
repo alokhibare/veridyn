@@ -19,14 +19,10 @@ export function Footer() {
 
         {/* Links */}
         <div className="flex flex-wrap items-center gap-6 text-xs font-semibold text-slate-600 dark:text-slate-400">
-          <Link href="/" className="hover:text-purple-600 dark:hover:text-purple-400 transition-colors">Product</Link>
-          <Link href="/verify" className="hover:text-purple-600 dark:hover:text-purple-400 transition-colors">Verification</Link>
-          <Link href="/dataset" className="hover:text-purple-600 dark:hover:text-purple-400 transition-colors">Records</Link>
-          <Link href="/analysis" className="hover:text-purple-600 dark:hover:text-purple-400 transition-colors">Reports</Link>
+          <Link href="/" className="hover:text-purple-600 dark:hover:text-purple-400 transition-colors">Check Photo</Link>
+          <Link href="/database" className="hover:text-purple-600 dark:hover:text-purple-400 transition-colors">Photo Database</Link>
           <span className="text-slate-300 dark:text-slate-700">•</span>
-          <span className="hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer">Security</span>
-          <span className="hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer">Privacy</span>
-          <span className="hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer">Terms</span>
+          <span className="text-slate-500 dark:text-slate-400">Local Reference Verification</span>
         </div>
 
         {/* Copyright */}

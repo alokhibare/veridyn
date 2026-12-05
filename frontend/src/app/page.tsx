@@ -4,182 +4,131 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-import { AnalysisResultsView } from "./analysis/page";
 
-type ScreeningResult = {
-  case_id: string;
-  screening_id: string;
-  document_type: string;
-  document_hash: string;
-  audit_timestamp: string;
-  audit_modules: string[];
-  risk: { level: "low" | "medium" | "high"; score: number; reasons: string[] };
-  ocr: { mode: string; message: string; confidence: number | null; fields: { name: string; value: string | null; status: string }[] };
-  validation: { name: string; status: string; message: string }[];
-  tampering: { assessment: string; message: string; risk_score: number; indicators: string[] };
-  metadata: { status: string; format: string; width: number | null; height: number | null; findings: string[] };
-  face_verification: { result: string; reason: string };
-  face_comparison: { status: string; document_face: { status: string }; presented_face: { status: string }; comparison: { available: boolean; similarity_signal?: number | null; method: string }; review: { message: string } };
-  audit_record_hash: string;
-  integration_status: string;
+type PhotoRecord = {
+  id: string;
+  label: string;
+  reference_code: string | null;
+  category: string;
+  notes: string | null;
+  file_name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  content_hash: string;
+  width: number | null;
+  height: number | null;
+  image_url: string;
+  created_at: string;
 };
 
-type CaseSummary = { case_id: string; document_type: string; risk_level: string | null; risk_score: number | null; screening_status: string; created_at: string; completed_at: string | null; mode: string };
-type DemoScenario = { id: string; name: string; description: string; document_type: string; document_label: string };
+type PhotoCheckResult = {
+  check_id: string;
+  present_in_database: boolean;
+  verdict: "PRESENT" | "NOT_PRESENT";
+  match_type: "EXACT_HASH" | "VISUAL_MATCH" | "NOT_FOUND";
+  confidence_score: number;
+  database_count: number;
+  message: string;
+  uploaded_file: {
+    file_name: string;
+    file_size_bytes: number;
+    content_hash: string;
+    width: number;
+    height: number;
+  };
+  matched_photo: PhotoRecord | null;
+  closest_candidate: {
+    id: string;
+    label: string;
+    reference_code: string | null;
+    confidence_score: number;
+    reason: string;
+  } | null;
+  signals: {
+    sha256_match: boolean;
+    visual_similarity: number;
+    keypoint_inliers: number | null;
+    aligned_ncc: number;
+    regional_consistency: number;
+    dhash_similarity: number;
+    reason: string;
+  };
+  checked_at: string;
+};
+
+type CheckHistoryItem = {
+  id: string;
+  uploaded_filename: string;
+  uploaded_hash: string;
+  present_in_database: boolean;
+  match_type: string;
+  confidence_score: number;
+  matched_label: string | null;
+  created_at: string;
+};
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1";
-type AuthUser = { user_id: string; username: string; role: "OFFICER" | "ADMIN" };
+const apiOrigin = apiBase.replace(/\/api\/v1\/?$/, "");
 
 export default function Home() {
-  const [token, setToken] = useState<string | null>(null);
-  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [loginName, setLoginName] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [loginLoading, setLoginLoading] = useState(false);
-  const [loginError, setLoginError] = useState("");
-
-  const [documentType, setDocumentType] = useState("passport");
-  const [file, setFile] = useState<File | null>(null);
-  const [presentedPerson, setPresentedPerson] = useState<File | null>(null);
-  const [result, setResult] = useState<ScreeningResult | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [history, setHistory] = useState<CaseSummary[]>([]);
-  const [demoScenarios, setDemoScenarios] = useState<DemoScenario[]>([]);
-  const [demoLoading, setDemoLoading] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<PhotoCheckResult | null>(null);
+
+  const [dbPhotos, setDbPhotos] = useState<PhotoRecord[]>([]);
+  const [history, setHistory] = useState<CheckHistoryItem[]>([]);
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+
   useEffect(() => {
-    const storedToken = sessionStorage.getItem("screening_access_token");
-    const storedUser = sessionStorage.getItem("screening_user");
-    if (storedToken && storedUser) {
-      setToken(storedToken);
-      try {
-        setAuthUser(JSON.parse(storedUser));
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    setAuthReady(true);
+    void loadDashboardData();
   }, []);
 
   useEffect(() => {
-    if (authReady && token) {
-      void loadDemoScenarios();
-      void loadHistory();
+    if (!selectedFile) {
+      setPreviewUrl(null);
+      return;
     }
-  }, [authReady, token]);
+    const url = URL.createObjectURL(selectedFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [selectedFile]);
 
-  async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setLoginLoading(true);
-    setLoginError("");
+  async function loadDashboardData() {
     try {
-      const response = await fetch(`${apiBase}/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: loginName, password: loginPassword })
-      });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail ?? "Invalid operator credentials.");
-      sessionStorage.setItem("screening_access_token", payload.access_token);
-      sessionStorage.setItem("screening_user", JSON.stringify(payload.user));
-      setToken(payload.access_token);
-      setAuthUser(payload.user);
-      setLoginPassword("");
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Authentication failed.";
-      if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
-        setLoginError("Unable to connect to backend API server. Please check if the backend server is running.");
+      const [photosRes, historyRes] = await Promise.all([
+        fetch(`${apiBase}/photos`),
+        fetch(`${apiBase}/photos/checks/history?limit=8`),
+      ]);
+      if (photosRes.ok) {
+        const data = await photosRes.json();
+        setDbPhotos(data.items || []);
+        setBackendOnline(true);
       } else {
-        setLoginError(msg);
+        setBackendOnline(false);
       }
-    } finally {
-      setLoginLoading(false);
+      if (historyRes.ok) {
+        const hData = await historyRes.json();
+        setHistory(hData.items || []);
+      }
+    } catch {
+      setBackendOnline(false);
     }
   }
 
-  async function authenticatedRequest(input: RequestInfo | URL, init: RequestInit = {}) {
-    let currentToken = token || sessionStorage.getItem("screening_access_token");
-    const headers = new Headers(init.headers);
-    if (currentToken) headers.set("Authorization", `Bearer ${currentToken}`);
-    
-    let response = await fetch(input, { ...init, headers });
-
-    if (response.status === 401) {
-      sessionStorage.removeItem("screening_access_token");
-      sessionStorage.removeItem("screening_user");
-      setToken(null);
-      setAuthUser(null);
-
-      if (loginName && loginPassword) {
-        try {
-          const loginRes = await fetch(`${apiBase}/auth/login`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username: loginName, password: loginPassword })
-          });
-          if (loginRes.ok) {
-            const payload = await loginRes.json();
-            sessionStorage.setItem("screening_access_token", payload.access_token);
-            sessionStorage.setItem("screening_user", JSON.stringify(payload.user));
-            setToken(payload.access_token);
-            setAuthUser(payload.user);
-
-            const retryHeaders = new Headers(init.headers);
-            retryHeaders.set("Authorization", `Bearer ${payload.access_token}`);
-            response = await fetch(input, { ...init, headers: retryHeaders });
-          }
-        } catch (e) {
-          console.error("Auto-authentication recovery failed", e);
-        }
-      }
-    }
-
-    return response;
-  }
-
-  async function runDemo(scenario: DemoScenario) {
-    setDemoLoading(scenario.id);
+  function handleSelectFile(file: File | null) {
+    setSelectedFile(file);
+    setResult(null);
     setError("");
-    try {
-      const response = await authenticatedRequest(`${apiBase}/demo/scenarios/${scenario.id}/run`, { method: "POST" });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail ?? "Scenario execution failed.");
-      setResult(payload);
-      void loadHistory();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Demo execution failed.");
-    } finally {
-      setDemoLoading("");
-    }
   }
 
-  async function loadDemoScenarios() {
-    try {
-      const response = await authenticatedRequest(`${apiBase}/demo/scenarios`);
-      if (response.ok) setDemoScenarios(await response.json());
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  async function loadHistory() {
-    try {
-      const response = await authenticatedRequest(`${apiBase}/cases?page=1&page_size=10`);
-      const payload = await response.json();
-      if (response.ok) setHistory(payload.items || []);
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function handleCheckPhoto(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!file) {
-      setError("Please select a physical or digital document image to screen.");
+    if (!selectedFile) {
+      setError("Please select one photo file to check against the database.");
       return;
     }
     setLoading(true);
@@ -187,115 +136,36 @@ export default function Home() {
     setResult(null);
 
     const form = new FormData();
-    form.append("document_type", documentType);
-    form.append("document", file);
-    if (presentedPerson) form.append("presented_person", presentedPerson);
+    form.append("file", selectedFile);
 
     try {
-      const response = await authenticatedRequest(`${apiBase}/screening/analyze`, { method: "POST", body: form });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail ?? "Screening analysis failed.");
+      const res = await fetch(`${apiBase}/photos/check`, {
+        method: "POST",
+        body: form,
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.detail ?? "Photo check failed.");
+      }
       setResult(payload);
-      void loadHistory();
+      void loadDashboardData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Screening analysis failed.");
+      const msg = err instanceof Error ? err.message : "Could not check photo.";
+      if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
+        setError("Unable to reach the backend API server. Make sure the FastAPI backend is running on port 8000.");
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
   }
 
-  async function exportReport(caseId: string) {
-    try {
-      const response = await authenticatedRequest(`${apiBase}/cases/${encodeURIComponent(caseId)}/report`);
-      if (!response.ok) return;
-      const blob = await response.blob();
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = `${caseId}-forensic-audit.pdf`;
-      link.click();
-      URL.revokeObjectURL(link.href);
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  if (!authReady) return null;
-
-  // Unauthenticated Login Panel
-  if (!token || !authUser) {
-    return (
-      <main className="min-h-screen bg-slate-50 dark:bg-[#0b0f19] flex items-center justify-center p-4 transition-colors">
-        <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-8 space-y-6 animate-scale-in">
-          <div className="flex items-center space-x-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-600 via-indigo-600 to-purple-800 flex items-center justify-center text-white font-extrabold text-2xl shadow-lg">
-              V
-            </div>
-            <div>
-              <h1 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">Veridyn Identity</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Identity verification, made intelligent.</p>
-            </div>
-          </div>
-
-          <form onSubmit={login} className="space-y-4 pt-2">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-                Operator Email / ID
-              </label>
-              <input
-                type="text"
-                value={loginName}
-                onChange={(e) => setLoginName(e.target.value)}
-                required
-                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-600 transition-all font-medium"
-                placeholder="operator@domain.com"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-                Security Passkey
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  required
-                  className="w-full px-4 py-2.5 pr-11 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-600 transition-all font-medium"
-                  placeholder="••••••••"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
-                >
-                  {showPassword ? (
-                    <span className="text-base select-none" title="Hide password">👁️</span>
-                  ) : (
-                    <span className="text-base select-none" title="Show password">🙈</span>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {loginError && (
-              <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-400 rounded-xl text-xs font-semibold animate-fade-in">
-                {loginError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loginLoading}
-              className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm shadow-md hover:shadow-lg transition-all btn-spring btn-shimmer"
-            >
-              {loginLoading ? "Authenticating Session..." : "Authorize Operator Access →"}
-            </button>
-          </form>
-        </div>
-      </main>
-    );
-  }
+  const formatBytes = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f19] flex flex-col font-sans transition-colors">
@@ -303,166 +173,199 @@ export default function Home() {
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-slide-up">
         {/* Header Hero */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xs relative overflow-hidden">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xs">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div>
-              <div className="inline-flex items-center space-x-2 px-3.5 py-1 bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800/80 rounded-full text-xs font-bold text-purple-700 dark:text-purple-300 mb-3 animate-pulse-glow">
+              <div className="inline-flex items-center space-x-2 px-3.5 py-1 bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800/80 rounded-full text-xs font-bold text-purple-700 dark:text-purple-300 mb-3">
                 <span className="w-2 h-2 rounded-full bg-purple-600 animate-pulse"></span>
-                <span>Multi-Signal Forensic Document Screening Engine</span>
+                <span>Local Reference Photo Database • Self-Contained Verification</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                Authenticity & Tampering Analysis
+                Photo Database Presence Checker
               </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
-                Extract mandatory document fields via OCR, evaluate micro-typography and baseline drift, verify facial biometric features, inspect error-level compression (ELA), and calculate structural similarity.
+              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 max-w-2xl leading-relaxed">
+                Upload a single photo or ID image below to verify whether it is present in the stored reference database using cryptographic SHA-256 hashing and visual alignment matching.
               </p>
             </div>
 
-            {/* Quick KPI Stat Cards */}
             <div className="grid grid-cols-2 gap-3 min-w-[260px]">
-              <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl text-center interactive-card">
-                <div className="text-3xl font-black text-purple-600 dark:text-purple-400">{history.length}</div>
-                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mt-1">Screened Cases</div>
-              </div>
-              <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl text-center interactive-card">
-                <div className="text-3xl font-black text-emerald-600 dark:text-emerald-400">
-                  {history.filter((h) => h.risk_level === "low").length}
+              <Link
+                href="/database"
+                className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 hover:border-purple-400 rounded-2xl text-center transition-all group"
+              >
+                <div className="text-3xl font-black text-purple-600 dark:text-purple-400 group-hover:scale-105 transition-transform">
+                  {dbPhotos.length}
                 </div>
-                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mt-1">Passed Low Risk</div>
+                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mt-1">
+                  Photos in Database →
+                </div>
+              </Link>
+              <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl text-center">
+                <div className="text-3xl font-black text-emerald-600 dark:text-emerald-400">
+                  {history.filter((h) => h.present_in_database).length}
+                </div>
+                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mt-1">
+                  Matches Found
+                </div>
               </div>
             </div>
           </div>
         </div>
 
+        {backendOnline === false && (
+          <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl text-xs font-semibold text-amber-800 dark:text-amber-300">
+            Backend API is currently unreachable at <span className="font-mono">{apiBase}</span>. Start the FastAPI server to check and manage photos.
+          </div>
+        )}
 
-
-        {/* Upload Intake Form & Results Display */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Intake Sidebar Form */}
-          <div className="lg:col-span-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs h-fit space-y-6">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">Document Intake</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Upload identity document for verification.</p>
+        {/* Single File Upload + Verification Output */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          {/* ONLY ONE UPLOAD FILE SECTION */}
+          <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs h-fit space-y-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">Upload Photo to Check</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Select one file to check if it exists in the database.
+                </p>
+              </div>
+              <Link
+                href="/database"
+                className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline shrink-0"
+              >
+                Manage DB →
+              </Link>
             </div>
 
-            <form onSubmit={submit} className="space-y-5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-                  Document Classification
-                </label>
-                <select
-                  value={documentType}
-                  onChange={(e) => setDocumentType(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white font-semibold focus:ring-2 focus:ring-purple-600 transition-all"
-                >
-                  <option value="passport">Passport (ICAO 9303)</option>
-                  <option value="national_id">National ID / Resident Card</option>
-                  <option value="driver_license">Driver License</option>
-                </select>
-              </div>
-
-              {/* Drag and Drop Container */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-                  Document Image <span className="text-rose-500">*</span>
-                </label>
-                <div
-                  onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
-                  onDragLeave={() => setDragActive(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragActive(false);
-                    if (e.dataTransfer.files?.[0]) setFile(e.dataTransfer.files[0]);
-                  }}
-                  className={`p-5 border-2 border-dashed rounded-2xl text-center transition-all cursor-pointer ${
-                    dragActive
-                      ? "border-purple-500 bg-purple-50 dark:bg-purple-950/40 scale-[1.02]"
-                      : "border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:border-purple-400"
-                  }`}
-                >
-                  <input
-                    type="file"
-                    id="doc-upload"
-                    accept="image/*,.pdf"
-                    onChange={(e) => setFile(e.target.files?.[0] || null)}
-                    className="hidden"
-                  />
-                  <label htmlFor="doc-upload" className="cursor-pointer space-y-1 block">
-                    <div className="text-3xl animate-bounce">📄</div>
-                    <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      {file ? file.name : "Drop document file here or click to browse"}
-                    </div>
-                    <div className="text-[10px] text-slate-400">Supports PNG, JPG, JPEG, PDF up to 15MB</div>
-                  </label>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-                  Live Presented Facial Photo <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
+            <form onSubmit={handleCheckPhoto} className="space-y-5">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  if (e.dataTransfer.files?.[0]) {
+                    handleSelectFile(e.dataTransfer.files[0]);
+                  }
+                }}
+                className={`p-6 border-2 border-dashed rounded-2xl text-center transition-all ${
+                  dragActive
+                    ? "border-purple-500 bg-purple-50 dark:bg-purple-950/40 scale-[1.01]"
+                    : "border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:border-purple-400"
+                }`}
+              >
                 <input
                   type="file"
+                  id="photo-check-upload"
                   accept="image/*"
-                  onChange={(e) => setPresentedPerson(e.target.files?.[0] || null)}
-                  className="w-full text-xs text-slate-600 dark:text-slate-400 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-100 dark:file:bg-slate-800 file:text-slate-700 dark:file:text-slate-300 hover:file:bg-slate-200 transition-all cursor-pointer"
+                  onChange={(e) => handleSelectFile(e.target.files?.[0] || null)}
+                  className="hidden"
                 />
+
+                {previewUrl && selectedFile ? (
+                  <div className="space-y-3">
+                    <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 max-h-56 flex items-center justify-center">
+                      <img
+                        src={previewUrl}
+                        alt={selectedFile.name}
+                        className="max-h-56 w-auto object-contain"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-xs px-1">
+                      <div className="text-left truncate pr-2">
+                        <div className="font-bold text-slate-800 dark:text-slate-200 truncate">{selectedFile.name}</div>
+                        <div className="text-[11px] text-slate-400">{formatBytes(selectedFile.size)}</div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label
+                          htmlFor="photo-check-upload"
+                          className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer hover:bg-slate-300 dark:hover:bg-slate-600"
+                        >
+                          Replace
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectFile(null)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-semibold hover:bg-rose-200"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <label htmlFor="photo-check-upload" className="cursor-pointer space-y-2 block py-4">
+                    <div className="w-12 h-12 rounded-2xl bg-purple-100 dark:bg-purple-950/80 text-purple-600 dark:text-purple-300 flex items-center justify-center text-2xl mx-auto">
+                      📷
+                    </div>
+                    <div className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                      Drop photo here or click to browse
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Supports JPG, JPEG, PNG, WEBP, BMP, TIFF (up to 10MB)
+                    </div>
+                  </label>
+                )}
               </div>
 
               {error && (
-                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-400 rounded-xl text-xs font-semibold animate-scale-in">
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-400 rounded-xl text-xs font-semibold">
                   {error}
                 </div>
               )}
 
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full py-3.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all shadow-md flex items-center justify-center gap-2 btn-spring btn-shimmer"
+                disabled={loading || !selectedFile}
+                className="w-full py-3.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all shadow-md flex items-center justify-center gap-2"
               >
                 {loading ? (
                   <>
                     <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-                    <span>Analyzing Document...</span>
+                    <span>Checking Database...</span>
                   </>
                 ) : (
-                  <span>Run Multi-Signal Screening →</span>
+                  <span>Check Presence in Database →</span>
                 )}
               </button>
             </form>
 
-            {/* Case Log List */}
+            {/* Recent Check History */}
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Recent Case Log</h3>
+              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                Recent Database Checks
+              </h3>
               {history.length === 0 ? (
-                <div className="text-xs text-slate-400 italic">No recent cases recorded.</div>
+                <div className="text-xs text-slate-400 italic">No checks recorded yet.</div>
               ) : (
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {history.map((c) => (
-                    <div key={c.case_id} className="p-2.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs interactive-card">
-                      <div>
-                        <div className="font-mono font-bold text-slate-900 dark:text-slate-100">{c.case_id}</div>
-                        <div className="text-[10px] text-slate-400 uppercase">{c.document_type}</div>
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  {history.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-2.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          {item.uploaded_filename}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {item.present_in_database
+                            ? `Matched: ${item.matched_label || "Database Photo"}`
+                            : "No matching record"}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            c.risk_level === "low"
-                              ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300"
-                              : c.risk_level === "medium"
-                              ? "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300"
-                              : "bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300"
-                          }`}
-                        >
-                          {c.risk_level || "pending"}
-                        </span>
-                        <button
-                          onClick={() => exportReport(c.case_id)}
-                          className="text-[10px] font-bold text-purple-600 dark:text-purple-400 hover:underline"
-                        >
-                          PDF
-                        </button>
-                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
+                          item.present_in_database
+                            ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300"
+                            : "bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300"
+                        }`}
+                      >
+                        {item.present_in_database ? `PRESENT (${item.confidence_score.toFixed(0)}%)` : "NOT PRESENT"}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -470,25 +373,224 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Results View Display Container */}
-          <div className="lg:col-span-2">
+          {/* Result Display Column */}
+          <div className="lg:col-span-7 space-y-6">
             {result ? (
-              <div className="animate-scale-in">
-                <AnalysisResultsView result={result} onReset={() => setResult(null)} />
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6 animate-scale-in">
+                {/* Verdict Banner */}
+                <div
+                  className={`p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                    result.present_in_database
+                      ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800"
+                      : "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800"
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5">
+                    <div
+                      className={`w-11 h-11 rounded-2xl flex items-center justify-center text-xl font-black shrink-0 ${
+                        result.present_in_database
+                          ? "bg-emerald-500 text-white"
+                          : "bg-rose-500 text-white"
+                      }`}
+                    >
+                      {result.present_in_database ? "✓" : "✕"}
+                    </div>
+                    <div>
+                      <div
+                        className={`text-lg font-extrabold tracking-tight ${
+                          result.present_in_database
+                            ? "text-emerald-900 dark:text-emerald-200"
+                            : "text-rose-900 dark:text-rose-200"
+                        }`}
+                      >
+                        {result.present_in_database ? "PRESENT IN DATABASE" : "NOT PRESENT IN DATABASE"}
+                      </div>
+                      <p
+                        className={`text-xs mt-0.5 font-medium ${
+                          result.present_in_database
+                            ? "text-emerald-700 dark:text-emerald-300"
+                            : "text-rose-700 dark:text-rose-300"
+                        }`}
+                      >
+                        {result.message}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-left sm:text-right shrink-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      {result.match_type === "EXACT_HASH"
+                        ? "Exact File Match"
+                        : result.match_type === "VISUAL_MATCH"
+                        ? "Visual Match Confidence"
+                        : "Best Candidate Score"}
+                    </div>
+                    <div
+                      className={`text-2xl font-black ${
+                        result.present_in_database
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-rose-600 dark:text-rose-400"
+                      }`}
+                    >
+                      {result.confidence_score.toFixed(1)}%
+                    </div>
+                  </div>
+                </div>
+
+                {/* Side-by-side Image Comparison */}
+                <div className={`grid grid-cols-1 ${result.matched_photo ? "md:grid-cols-2" : ""} gap-4`}>
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                    <div className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                      Uploaded Photo
+                    </div>
+                    {previewUrl && (
+                      <div className="rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 h-48 flex items-center justify-center">
+                        <img src={previewUrl} alt="Uploaded" className="max-h-48 w-auto object-contain" />
+                      </div>
+                    )}
+                    <div className="text-xs space-y-1 text-slate-600 dark:text-slate-400">
+                      <div className="truncate"><span className="font-semibold">File:</span> {result.uploaded_file.file_name}</div>
+                      <div><span className="font-semibold">Dimensions:</span> {result.uploaded_file.width} × {result.uploaded_file.height}px</div>
+                      <div className="font-mono text-[11px] truncate"><span className="font-sans font-semibold">SHA-256:</span> {result.uploaded_file.content_hash.slice(0, 20)}...</div>
+                    </div>
+                  </div>
+
+                  {result.matched_photo && (
+                    <div className="p-4 rounded-2xl bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">
+                          Matched Database Record
+                        </span>
+                        {result.matched_photo.reference_code && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 font-mono text-[10px] font-bold">
+                            {result.matched_photo.reference_code}
+                          </span>
+                        )}
+                      </div>
+                      <div className="rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60 h-48 flex items-center justify-center">
+                        <img
+                          src={`${apiOrigin}${result.matched_photo.image_url}`}
+                          alt={result.matched_photo.label}
+                          className="max-h-48 w-auto object-contain"
+                        />
+                      </div>
+                      <div className="text-xs space-y-1 text-slate-700 dark:text-slate-300">
+                        <div className="font-bold text-sm text-slate-900 dark:text-white">{result.matched_photo.label}</div>
+                        <div><span className="font-semibold">Category:</span> {result.matched_photo.category}</div>
+                        <div className="font-mono text-[11px] truncate"><span className="font-sans font-semibold">SHA-256:</span> {result.matched_photo.content_hash.slice(0, 20)}...</div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Closest Candidate Info if NOT_PRESENT */}
+                {!result.present_in_database && result.closest_candidate && (
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+                    <div className="font-bold text-slate-800 dark:text-slate-200">
+                      Closest Non-Matching Record: {result.closest_candidate.label}
+                      {result.closest_candidate.reference_code ? ` (${result.closest_candidate.reference_code})` : ""} — {result.closest_candidate.confidence_score.toFixed(1)}%
+                    </div>
+                    <div className="text-slate-500 dark:text-slate-400">{result.closest_candidate.reason}</div>
+                  </div>
+                )}
+
+                {/* Verification Signal Breakdown */}
+                <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                      Verification Signal Breakdown
+                    </h3>
+                    <span className="text-[11px] text-slate-400">Checked against {result.database_count} DB photos</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">SHA-256 Hash</div>
+                      <div className={`text-sm font-extrabold mt-0.5 ${result.signals.sha256_match ? "text-emerald-600 dark:text-emerald-400" : "text-slate-700 dark:text-slate-300"}`}>
+                        {result.signals.sha256_match ? "Exact Match" : "Different"}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Aligned NCC</div>
+                      <div className="text-sm font-extrabold text-slate-900 dark:text-white mt-0.5">
+                        {result.signals.aligned_ncc.toFixed(1)}%
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Region Match</div>
+                      <div className="text-sm font-extrabold text-slate-900 dark:text-white mt-0.5">
+                        {result.signals.regional_consistency.toFixed(1)}%
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">ORB Inliers</div>
+                      <div className="text-sm font-extrabold text-slate-900 dark:text-white mt-0.5">
+                        {result.signals.keypoint_inliers ?? "N/A"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             ) : (
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 text-center shadow-xs flex flex-col items-center justify-center min-h-[440px]">
-                <div className="w-16 h-16 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center text-3xl font-bold mb-4 shadow-inner animate-pulse-glow">
-                  🔍
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 sm:p-10 shadow-xs space-y-6">
+                <div className="text-center space-y-2 py-4">
+                  <div className="w-14 h-14 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center text-2xl font-bold mx-auto">
+                    🔍
+                  </div>
+                  <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                    Ready to Check Photo Presence
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+                    Upload one photo on the left to verify whether it matches any photo currently stored in the database.
+                  </p>
                 </div>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">Veridyn Engine Ready</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1 mb-6 leading-relaxed">
-                  Select a scenario preset above or upload a document file to execute multi-signal evidence extraction.
-                </p>
-                <div className="flex flex-wrap justify-center gap-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> OCR Extraction</span>
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-purple-500"></span> Micro-Typography</span>
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500"></span> Biometric Face Match</span>
+
+                {/* Preview strip of photos currently in the database */}
+                <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                      Currently Stored in Database ({dbPhotos.length})
+                    </span>
+                    <Link
+                      href="/database"
+                      className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline"
+                    >
+                      + Add / Manage Photos
+                    </Link>
+                  </div>
+
+                  {dbPhotos.length === 0 ? (
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">
+                      No photos in database yet.{" "}
+                      <Link href="/database" className="text-purple-600 font-bold hover:underline">
+                        Add photos now →
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {dbPhotos.slice(0, 4).map((photo) => (
+                        <div
+                          key={photo.id}
+                          className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center gap-3"
+                        >
+                          <img
+                            src={`${apiOrigin}${photo.image_url}`}
+                            alt={photo.label}
+                            className="w-16 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-white"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {photo.label}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {photo.reference_code ? `ID: ${photo.reference_code} • ` : ""}
+                              {photo.category}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

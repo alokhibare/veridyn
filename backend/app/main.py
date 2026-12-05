@@ -9,7 +9,8 @@ from pydantic import BaseModel
 from app.core.config import get_settings
 from app.core.middleware import RateLimiterMiddleware, SecurityHeadersMiddleware
 from app.db.base import Base
-from app.db.session import engine
+from app.db.session import SessionLocal, engine
+from app.services.photo_db import seed_default_photos
 from app.api.v1.documents import router as documents_router
 from app.api.v1.screening import router as screening_router
 from app.api.v1.face import router as face_router
@@ -21,6 +22,7 @@ from app.api.v1.demo import router as demo_router
 from app.api.v1.reference_profiles import router as reference_profiles_router
 from app.api.v1.dataset import router as dataset_router
 from app.api.v1.identities import router as identities_router
+from app.api.v1.photos import router as photos_router
 
 
 @asynccontextmanager
@@ -28,6 +30,8 @@ async def lifespan(app: FastAPI):
     # Ensure database tables exist on startup
     try:
         Base.metadata.create_all(bind=engine)
+        with SessionLocal() as db:
+            seed_default_photos(db)
     except Exception:
         pass
     yield
@@ -69,6 +73,7 @@ app.include_router(demo_router, prefix=settings.api_v1_prefix)
 app.include_router(reference_profiles_router, prefix=settings.api_v1_prefix)
 app.include_router(dataset_router, prefix=settings.api_v1_prefix)
 app.include_router(identities_router, prefix=settings.api_v1_prefix)
+app.include_router(photos_router, prefix=settings.api_v1_prefix)
 
 
 

@@ -38,10 +38,8 @@ export function Navbar() {
   };
 
   const navLinks = [
-    { href: "/", label: "Overview & Screening" },
-    { href: "/verify", label: "Verification Engine" },
-    { href: "/dataset", label: "Dataset & Reference Lab" },
-    { href: "/analysis", label: "Forensic Desk" },
+    { href: "/", label: "Check Photo" },
+    { href: "/database", label: "Photo Database" },
   ];
 
   return (
@@ -151,7 +149,12 @@ export function Navbar() {
                 </button>
               </div>
             ) : (
-              <div className="text-xs text-slate-400 italic">Unauthenticated</div>
+              <Link
+                href="/database"
+                className="px-3 py-1.5 text-xs font-bold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 rounded-xl border border-purple-200 dark:border-purple-800/60 transition-colors"
+              >
+                + Add Photos
+              </Link>
             )}
           </div>
         </div>
